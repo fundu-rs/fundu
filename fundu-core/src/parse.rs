@@ -118,12 +118,9 @@ impl<'a> Parser<'a> {
 
         let mut parser = &mut ReprParserMultiple::new(source);
         loop {
-            let (mut duration_repr, maybe_parser) =
-                parser.parse(&self.config, time_units, keywords, numerals)?;
-            let parsed_duration = duration_repr.parse()?;
-            duration = if !self.config.allow_negative && parsed_duration.is_negative() {
-                return Err(ParseError::NegativeNumber);
-            } else if parsed_duration.is_zero() {
+            let (parsed_duration, maybe_parser) =
+                parser.parse_next(&self.config, time_units, keywords, numerals)?;
+            duration = if parsed_duration.is_zero() {
                 duration
             } else if duration.is_zero() {
                 parsed_duration
@@ -231,6 +228,35 @@ impl<'a> Parser<'a> {
         } else {
             self.parse_single(source, time_units, keywords, numerals)
         }
+    }
+
+    /// Parse one duration and return it together with the remaining part of `source`.
+    ///
+    /// If multiple durations are enabled, any delimiters and conjunction between the first
+    /// duration and the next are consumed. Otherwise this is equivalent to [`Self::parse`]
+    /// with an empty remainder on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ParseError`] if the first duration or its separator is invalid.
+    #[inline]
+    pub fn parse_with_remainder<'s>(
+        &self,
+        source: &'s str,
+        time_units: &dyn TimeUnitsLike,
+        keywords: Option<&dyn TimeUnitsLike>,
+        numerals: Option<&dyn NumbersLike>,
+    ) -> Result<(Duration, &'s str), ParseError> {
+        if !self.config.allow_multiple {
+            return self
+                .parse_single(source, time_units, keywords, numerals)
+                .map(|duration| (duration, ""));
+        }
+
+        let mut parser = ReprParserMultiple::new(source);
+        let (duration, next) = parser.parse_next(&self.config, time_units, keywords, numerals)?;
+        let remainder = next.map_or("", |parser| &source[parser.bytes.current_pos..]);
+        Ok((duration, remainder))
     }
 }
 
@@ -1480,6 +1506,22 @@ impl<'a> ReprParserMultiple<'a> {
         Self {
             bytes: Bytes::new(input.as_bytes()),
         }
+    }
+
+    #[inline]
+    fn parse_next(
+        &'a mut self,
+        config: &'a Config,
+        time_units: &dyn TimeUnitsLike,
+        keywords: Option<&dyn TimeUnitsLike>,
+        numerals: Option<&'a dyn NumbersLike>,
+    ) -> Result<(Duration, Option<&'a mut Self>), ParseError> {
+        let (mut repr, next) = self.parse(config, time_units, keywords, numerals)?;
+        let duration = repr.parse()?;
+        if !config.allow_negative && duration.is_negative() {
+            return Err(ParseError::NegativeNumber);
+        }
+        Ok((duration, next))
     }
 
     #[inline]

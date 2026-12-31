@@ -10,7 +10,7 @@ use std::time::Duration as StdDuration;
 use fundu::TimeUnit::*;
 use fundu::{
     CustomDurationParser, CustomDurationParserBuilder, CustomTimeUnit, Duration, DurationParser,
-    Multiplier, ParseError, SYSTEMD_TIME_UNITS, TimeKeyword, TimeUnit, parse_duration,
+    Multiplier, Numeral, ParseError, SYSTEMD_TIME_UNITS, TimeKeyword, TimeUnit, parse_duration,
 };
 use rstest::rstest;
 
@@ -515,6 +515,72 @@ fn test_parser_when_setting_parse_multiple(#[case] input: &str, #[case] expected
         .allow_negative()
         .build();
     assert_eq!(parser.parse(input), Ok(expected))
+}
+
+#[rstest]
+#[case::single("1ms", Duration::positive(0, 1_000_000), "")]
+#[case::multiple("1ms 3s", Duration::positive(0, 1_000_000), "3s")]
+#[case::adjacent("2h30m", Duration::positive(7200, 0), "30m")]
+#[case::conjunction("1s and  2s 3s", Duration::positive(1, 0), "2s 3s")]
+#[case::sign("1s-2s", Duration::positive(1, 0), "-2s")]
+#[case::infinity("inf and 3s", Duration::MAX, "3s")]
+#[case::unparsed("0s invalid", Duration::ZERO, "invalid")]
+fn test_parse_with_remainder(
+    #[case] input: &str,
+    #[case] expected: Duration,
+    #[case] remainder: &str,
+) {
+    let parser = DurationParser::builder()
+        .default_time_units()
+        .parse_multiple(Some(&["and"]))
+        .build();
+    assert_eq!(
+        parser.parse_with_remainder(input),
+        Ok((expected, remainder))
+    );
+}
+
+#[test]
+fn test_parse_with_remainder_when_single() {
+    let parser = DurationParser::new();
+    for input in ["1ms", "1ms 3s", ""] {
+        assert_eq!(
+            parser.parse_with_remainder(input),
+            parser.parse(input).map(|duration| (duration, ""))
+        );
+    }
+}
+
+#[test]
+fn test_parse_with_remainder_errors() {
+    let parser = DurationParser::builder()
+        .default_time_units()
+        .parse_multiple(Some(&["and"]))
+        .build();
+    for input in ["", "-1s 2s", "1s and", "1s "] {
+        assert_eq!(
+            parser.parse_with_remainder(input).unwrap_err(),
+            parser.parse(input).unwrap_err()
+        );
+    }
+}
+
+#[test]
+fn test_custom_parse_with_remainder() {
+    let parser = CustomDurationParserBuilder::new()
+        .keyword(TimeKeyword::new(Day, &["tomorrow"], None))
+        .numeral(Numeral::new(&["two"], Multiplier(2, 0)))
+        .time_unit(CustomTimeUnit::with_default(MicroSecond, &["µs"]))
+        .parse_multiple(None)
+        .outer_delimiter(|byte| byte == b',')
+        .build();
+    let input = "tomorrow,two µs,1µs";
+    let (first, rest) = parser.parse_with_remainder(input).unwrap();
+    assert_eq!(first, Duration::positive(86_400, 0));
+    assert_eq!(rest, "two µs,1µs");
+    let (second, rest) = parser.parse_with_remainder(rest).unwrap();
+    assert_eq!(second, Duration::positive(0, 2000));
+    assert_eq!(rest, "1µs");
 }
 
 #[rstest]
