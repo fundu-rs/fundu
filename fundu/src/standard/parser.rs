@@ -229,6 +229,37 @@ impl<'a> DurationParser<'a> {
         self.inner.parse(source, &self.time_units, None, None)
     }
 
+    /// Parse the first duration and return it together with the unparsed part of `source`.
+    ///
+    /// With [`Self::parse_multiple`] enabled, the remainder starts after any separating delimiters
+    /// and conjunction. Otherwise [`Self::parse`] must succeed on the whole input and the
+    /// remainder is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ParseError`] if the first duration or its separator is invalid.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use fundu::{Duration, DurationParser};
+    ///
+    /// let mut parser = DurationParser::new();
+    /// parser.parse_multiple(true, None);
+    /// let (duration, rest) = parser.parse_with_remainder("1ms 3s").unwrap();
+    /// assert_eq!(duration, Duration::positive(0, 1_000_000));
+    /// assert_eq!(rest, "3s");
+    /// assert_eq!(parser.parse(rest), Ok(Duration::positive(3, 0)));
+    /// ```
+    #[inline]
+    pub fn parse_with_remainder<'s>(
+        &self,
+        source: &'s str,
+    ) -> Result<(FunduDuration, &'s str), ParseError> {
+        self.inner
+            .parse_with_remainder(source, &self.time_units, None, None)
+    }
+
     /// Set the default [`TimeUnit`] to `unit`.
     ///
     /// The default time unit is applied when no time unit was given in the input string. If the

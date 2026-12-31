@@ -404,6 +404,41 @@ impl<'a> CustomDurationParser<'a> {
         )
     }
 
+    /// Parse the first duration and return it together with the unparsed part of `source`.
+    ///
+    /// With [`Self::parse_multiple`] enabled, the remainder starts after any separating delimiters
+    /// and conjunction. Otherwise [`Self::parse`] must succeed on the whole input and the
+    /// remainder is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ParseError`] if the first duration or its separator is invalid.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use fundu::{CustomDurationParser, DEFAULT_TIME_UNITS, Duration};
+    ///
+    /// let mut parser = CustomDurationParser::with_time_units(&DEFAULT_TIME_UNITS);
+    /// parser.parse_multiple(true, Some(&["and"]));
+    /// assert_eq!(
+    ///     parser.parse_with_remainder("1m and 1ns"),
+    ///     Ok((Duration::positive(60, 0), "1ns"))
+    /// );
+    /// ```
+    #[inline]
+    pub fn parse_with_remainder<'s>(
+        &self,
+        source: &'s str,
+    ) -> Result<(Duration, &'s str), ParseError> {
+        self.inner.parse_with_remainder(
+            source,
+            &self.time_units,
+            (!self.keywords.is_empty()).then_some(&self.keywords),
+            (!self.numerals.is_empty()).then_some(&self.numerals),
+        )
+    }
+
     /// Set the default [`TimeUnit`] to `unit`.
     ///
     /// The default time unit is applied when no time unit was given in the input string. If the
